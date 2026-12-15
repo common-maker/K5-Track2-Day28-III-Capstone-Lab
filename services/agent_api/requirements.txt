@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+httpx
+pyjwt
+prometheus-client
+langchain
+langchain-openai
+langchain-core
+langchain-mcp-adapters
+langgraph
+langgraph-checkpoint-postgres
+psycopg[binary]
+langfuse
