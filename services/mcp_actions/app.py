@@ -12,17 +12,14 @@ import psycopg
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-try:
-    from mcp.server.mcpserver import MCPServer as FastMCP
-except ImportError:  # pragma: no cover
-    from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP
 
 from services.common.mcp_auth import JWTContextMiddleware, require_tool
 
 MAX_REQUESTED_VND = 5_000_000_000
 _ACCOUNT_ID_RE = re.compile(r"^C-\d+$")
 
-mcp = FastMCP("mcp-actions")
+mcp = FastMCP("mcp-actions", host="0.0.0.0", stateless_http=True)
 
 
 def _connect_pg() -> psycopg.Connection[Any]:
@@ -140,4 +137,4 @@ async def metrics(_request: Request) -> Response:
     )
 
 
-app = JWTContextMiddleware(mcp.streamable_http_app(host="0.0.0.0", stateless_http=True))
+app = JWTContextMiddleware(mcp.streamable_http_app())

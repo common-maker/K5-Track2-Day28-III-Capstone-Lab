@@ -2,6 +2,6 @@ a2a-sdk
 fastapi
 uvicorn
 httpx
-mcp>=2.0.0
+mcp>=1.24,<2
 pyjwt
 prometheus-client
