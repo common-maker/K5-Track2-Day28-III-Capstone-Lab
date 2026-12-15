@@ -32,7 +32,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase(day28_agent_chats_total{outcome=\"ok\"}[1h])) / clamp_min(sum(increase(day28_agent_chats_total[1h])), 1)",
+          "expr": "sum(increase(day28_agent_chats_total{outcome=~\"done|approval_required\"}[1h])) / clamp_min(sum(increase(day28_agent_chats_total[1h])), 1)",
           "legendFormat": "availability"
         }
       ]
@@ -65,7 +65,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(litellm_spend_metric)",
+          "expr": "sum(litellm_spend_metric_total)",
           "legendFormat": "total_spend"
         }
       ]
@@ -79,12 +79,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(rate(litellm_input_tokens_metric[5m]))",
+          "expr": "sum(rate(litellm_input_tokens_metric_total[5m]))",
           "legendFormat": "tokens_in/s"
         },
         {
           "refId": "B",
-          "expr": "sum(rate(litellm_output_tokens_metric[5m]))",
+          "expr": "sum(rate(litellm_output_tokens_metric_total[5m]))",
           "legendFormat": "tokens_out/s"
         }
       ]

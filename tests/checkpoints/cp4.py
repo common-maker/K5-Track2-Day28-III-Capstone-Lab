@@ -69,7 +69,7 @@ def _extract_tool_payload(rpc_resp: dict[str, Any]) -> Any:
 
 def check() -> list[str]:
     """Run CP4 live verification against MCP servers, LiteLLM /mcp, and research-agent."""
-    from tests.checkpoints.common import host_url, jwt_for, load_env
+    from tests.checkpoints.common import host_url, jwt_for, load_env, sql
 
     env = load_env()
     failures: list[str] = []
@@ -103,6 +103,8 @@ def check() -> list[str]:
         try:
             litellm_key = env.get("AGENT_API_LLM_KEY", "")
             lm_headers = {"Authorization": f"Bearer {litellm_key}"} if litellm_key else {}
+            for alias in ("mcp_data", "mcp_knowledge", "mcp_actions"):
+                lm_headers[f"x-mcp-{alias}-authorization"] = f"Bearer {analyst_jwt}"
             r = _mcp_rpc(client, litellm_mcp_url, lm_headers, "tools/list")
             tools = r.get("result", {}).get("tools", [])
             if len(tools) < 8:
@@ -135,7 +137,7 @@ def check() -> list[str]:
                 mcp_knowledge_url,
                 viewer_headers,
                 "tools/call",
-                {"name": "search_documents", "arguments": {"query": "hạn mức tín dụng phê duyệt", "top_k": 10}},
+                {"name": "search_documents", "arguments": {"query": "Hướng dẫn đánh giá rủi ro nội bộ cho chuyên viên phân tích", "top_k": 10}},
             )
             vhits = _extract_tool_payload(vr)
             if not isinstance(vhits, list):
@@ -148,7 +150,7 @@ def check() -> list[str]:
                 mcp_knowledge_url,
                 analyst_headers,
                 "tools/call",
-                {"name": "search_documents", "arguments": {"query": "hạn mức tín dụng phê duyệt", "top_k": 10}},
+                {"name": "search_documents", "arguments": {"query": "Hướng dẫn đánh giá rủi ro nội bộ cho chuyên viên phân tích", "top_k": 10}},
             )
             ahits = _extract_tool_payload(ar)
             if not isinstance(ahits, list) or not any(
@@ -173,6 +175,8 @@ def check() -> list[str]:
             r2 = _extract_tool_payload(
                 _mcp_rpc(client, mcp_actions_url, analyst_headers, "tools/call", {"name": "create_credit_request", "arguments": args})
             )
+            if sql(f"SELECT count(*) FROM erp.credit_requests WHERE idempotency_key='{idem_key}'") != "1":
+                failures.append("expected exactly one ERP row for the replayed request")
             if not isinstance(r1, dict) or not isinstance(r2, dict):
                 failures.append(f"create_credit_request unexpected response: {r1!r}, {r2!r}")
             elif r1.get("request_id") != r2.get("request_id") or r2.get("idempotent_replay") is not True:

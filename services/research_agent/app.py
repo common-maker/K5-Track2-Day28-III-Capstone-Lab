@@ -131,7 +131,15 @@ async def synthesize_answer(question: str, hits: list[dict[str, Any]]) -> str:
         )
         resp.raise_for_status()
         data = resp.json()
-    return str(data["choices"][0]["message"]["content"]).strip()
+    answer = str(data["choices"][0]["message"]["content"]).strip()
+    ids = list(dict.fromkeys(str(h["id"]) for h in hits if h.get("id")))
+    if not ids:
+        return "Không tìm thấy tài liệu phù hợp."
+    if not set(extract_citations(answer)).issubset(ids):
+        answer = "Chưa xác minh được trích dẫn trong câu trả lời."
+    if not extract_citations(answer):
+        answer += "\nTài liệu truy xuất: " + " ".join(f"[{doc}]" for doc in ids)
+    return answer
 
 
 def _extract_question(context: RequestContext) -> str:

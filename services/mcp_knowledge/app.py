@@ -119,9 +119,11 @@ def get_document(doc_id: str) -> dict[str, Any]:
         raise ValueError("doc_id must be non-empty")
 
     qdrant = _get_qdrant_client()
+    permitted = build_qdrant_filter(role, None)
+    permitted.must.append(FieldCondition(key="doc_id", match=MatchValue(value=doc_id.strip())))
     points, _ = qdrant.scroll(
         collection_name=DOCS_COLLECTION,
-        scroll_filter=Filter(must=[FieldCondition(key="id", match=MatchValue(value=doc_id.strip()))]),
+        scroll_filter=permitted,
         limit=1,
         with_payload=True,
     )

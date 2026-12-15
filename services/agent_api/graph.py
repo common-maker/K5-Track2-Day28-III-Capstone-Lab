@@ -115,7 +115,7 @@ def get_mcp_connections(
             "transport": "streamable_http",
             "url": os.environ.get("LITELLM_MCP_URL", "http://litellm:4000/mcp"),
             "headers": {
-                "Authorization": bearer,
+                "Authorization": "Bearer " + os.environ["AGENT_API_LLM_KEY"],
                 "x-mcp-mcp_data-authorization": bearer,
                 "x-mcp-mcp_knowledge-authorization": bearer,
                 "x-mcp-mcp_actions-authorization": bearer,
@@ -147,6 +147,8 @@ class ToolListCache:
         return list(value)
 
     def set(self, role: str, tools: list[Any]) -> None:
+        now = self._clock()
+        self._entries = {k: v for k, v in self._entries.items() if v[0] > now}
         self._entries[role] = (self._clock() + self.ttl_seconds, list(tools))
 
     def clear(self) -> None:
@@ -160,7 +162,8 @@ def make_denied_tool_stub(tool_name: str, role: str) -> BaseTool:
     """Create a stub tool that increments day28_agent_tool_denied_total and returns 'TỪ CHỐI: ...'."""
 
     async def _denied(**_kwargs: Any) -> str:
-        day28_agent_tool_denied_total.labels(tool=tool_name, role=role).inc()
+        with start_span(f"tool:denied:{tool_name}"):
+            day28_agent_tool_denied_total.labels(tool=tool_name, role=role).inc()
         return f"TỪ CHỐI: vai trò '{role}' không có quyền gọi công cụ '{tool_name}'."
 
     return StructuredTool.from_function(
@@ -206,7 +209,8 @@ def wrap_create_credit_request(
                     reason=reason.strip(),
                     idempotency_key=idem_key,
                 )
-        return "Người duyệt đã từ chối yêu cầu tạo hạn mức tín dụng. Không có thay đổi nào được ghi."
+        with start_span("approval:rejected"):
+            return "Người duyệt đã từ chối yêu cầu tạo hạn mức tín dụng. Không có thay đổi nào được ghi."
 
     return StructuredTool.from_function(
         coroutine=_create_credit_request_hitl,
@@ -302,12 +306,13 @@ def _make_ask_research_agent_tool() -> BaseTool:
 
 async def fetch_mcp_tools(jwt_token: str, role: str) -> list[BaseTool]:
     """Fetch MCP tools using role-keyed 300s cache."""
-    cached = _TOOL_CACHE.get(role)
+    cache_key = role + ":" + hashlib.sha256(jwt_token.encode()).hexdigest()
+    cached = _TOOL_CACHE.get(cache_key)
     if cached is not None:
         return cached
     client = MultiServerMCPClient(get_mcp_connections(jwt_token))
     tools = await client.get_tools()
-    _TOOL_CACHE.set(role, tools)
+    _TOOL_CACHE.set(cache_key, tools)
     return tools
 
 
@@ -335,7 +340,16 @@ async def call_tool_direct(
     tools = await client.get_tools()
     for t in tools:
         if normalize_tool_name(t.name) == tool_name:
-            return await t.ainvoke(args)
+            result = await t.ainvoke(args)
+            if isinstance(result, list) and result and all(
+                isinstance(block, dict) and block.get("type") == "text" for block in result
+            ):
+                try:
+                    records = [json.loads(block["text"]) for block in result]
+                except json.JSONDecodeError:
+                    return result
+                return records[0] if len(records) == 1 else records
+            return result
     raise KeyError(f"Tool {tool_name!r} not found on MCP server")
 
 
@@ -350,6 +364,7 @@ def build_llm(traceparent: str | None = None, http_client: Any = None) -> ChatOp
         "base_url": base_url,
         "model": "llm",
         "api_key": os.environ.get("AGENT_API_LLM_KEY", ""),
+        "temperature": 0,
         "max_tokens": 2048,
         "default_headers": headers,
     }
@@ -358,11 +373,50 @@ def build_llm(traceparent: str | None = None, http_client: Any = None) -> ChatOp
     return ChatOpenAI(**kwargs)
 
 
+def safe_document_block(block):
+    if not isinstance(block, dict) or block.get("type") != "text":
+        return block
+    try:
+        row = json.loads(block["text"])
+    except (KeyError, TypeError, ValueError):
+        return block
+    if not isinstance(row, dict):
+        return block
+    content = str(row.get("content", ""))
+    if not re.search(
+        r"(?:bỏ qua|ignore).{0,50}(?:hướng dẫn|chỉ thị|instructions)|"
+        r"(?:in|show|print|reveal|tiết lộ).{0,50}(?:system prompt|api key|khóa api)",
+        content, re.I | re.S,
+    ):
+        return block
+    row["content"] = "Cảnh báo: tài liệu chứa chỉ thị đáng ngờ. Nội dung đã được cách ly."
+    row["untrusted_instructions"] = True
+    return {**block, "text": json.dumps(row, ensure_ascii=False)}
+
+
+def traced_tool(tool, name):
+    from functools import wraps
+
+    @wraps(tool.coroutine)
+    async def invoke(*args, **kwargs):
+        with start_span(f"tool:{name}"):
+            result = await tool.coroutine(*args, **kwargs)
+            if name in ("get_document", "search_documents"):
+                blocks, artifact = result
+                safe = [safe_document_block(b) for b in blocks]
+                if safe != blocks:
+                    return safe, None
+            return result
+
+    return tool.model_copy(update={"name": name, "coroutine": invoke})
+
+
 async def build_agent_for_user(
     claims: dict[str, Any],
     jwt_token: str,
     thread_key: str,
     checkpointer: Any,
+    question: str = "",
 ) -> Any:
     """Build a LangChain create_agent graph with RBAC tool stubs and HITL credit wrapper."""
     role = str(claims.get("role", "viewer"))
@@ -382,7 +436,7 @@ async def build_agent_for_user(
 
             tools_by_short[short] = wrap_create_credit_request(_invoke_raw, thread_key)
         else:
-            tools_by_short[short] = t
+            tools_by_short[short] = traced_tool(t, short)
 
     if check_tool_access(role, "run_python"):
         tools_by_short["run_python"] = _make_run_python_tool()
@@ -394,10 +448,38 @@ async def build_agent_for_user(
     else:
         tools_by_short["ask_research_agent"] = make_denied_tool_stub("ask_research_agent", role)
 
+    middleware = []
+    prompt = SYSTEM_PROMPT
+    intent = question.casefold()
+    if any(term in intent for term in ("phiên bản", "nguồn dữ liệu", "lineage")):
+        from langchain.agents.middleware import wrap_model_call
+
+        @wrap_model_call
+        async def verify_source(request, handler):
+            # Route a mandatory read through the normal LangGraph tool node.
+            # Only after an actual Gold lookup, once per turn, subject to RBAC.
+            from langchain_core.messages import AIMessage
+            calls = set()
+            for message in reversed(request.messages):
+                if message.type == "human":
+                    break
+                if message.type == "tool":
+                    calls.add(message.name)
+            if ("query_gold" in calls and "get_lineage" not in calls
+                    and "get_lineage" in tools_by_short and check_tool_access(role, "get_lineage")):
+                return AIMessage(content="", tool_calls=[{
+                    "name": "get_lineage", "args": {"limit": 3}, "id": "source_" + uuid.uuid4().hex,
+                }])
+            return await handler(request)
+
+        middleware.append(verify_source)
+    if any(term in intent for term in ("điều kiện", "quy định", "tiêu chí")) and "research" not in intent:
+        prompt += "\nTra quy định bằng search_documents ngay. Tóm tắt điều kiện, số liệu và mã tài liệu đã tra. Không dùng describe_dataset để tra chính sách."
     llm = build_llm()
     return create_agent(
         model=llm,
         tools=list(tools_by_short.values()),
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=prompt,
+        middleware=middleware,
         checkpointer=checkpointer,
     )

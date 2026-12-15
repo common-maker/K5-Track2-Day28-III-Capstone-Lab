@@ -9,7 +9,7 @@ import httpx
 
 def check() -> list[str]:
     """Run CP5 live verification against agent-api."""
-    from tests.checkpoints.common import host_url, jwt_for, load_env
+    from tests.checkpoints.common import host_url, jwt_for, load_env, sql
 
     env = load_env()
     failures: list[str] = []
@@ -49,6 +49,9 @@ def check() -> list[str]:
 
         # 3. HITL pause -> viewer resume 403 -> analyst resume writes 1 row
         thread_hitl = f"cp5-hitl-{uuid.uuid4().hex[:8]}"
+        query = ("SELECT count(*) FROM erp.credit_requests WHERE account_id='C-1001' "
+                 "AND requested_vnd=150000000 AND status='submitted'")
+        before = int(sql(query))
         try:
             r_pause = client.post(
                 f"{base}/chat",
@@ -73,6 +76,8 @@ def check() -> list[str]:
                     if r_vres.status_code != 403:
                         failures.append(f"viewer /chat/resume returned {r_vres.status_code}, expected 403")
 
+                    if int(sql(query)) != before:
+                        failures.append("credit request written before analyst approval")
                     r_ares = client.post(
                         f"{base}/chat/resume",
                         headers={"Authorization": f"Bearer {analyst_jwt}"},
@@ -80,6 +85,8 @@ def check() -> list[str]:
                     )
                     if r_ares.status_code != 200 or r_ares.json().get("status") != "done":
                         failures.append(f"analyst /chat/resume failed: {r_ares.status_code} {r_ares.text}")
+                    if int(sql(query)) != before + 1:
+                        failures.append("approval did not create exactly one matching request")
         except Exception as exc:
             failures.append(f"HITL flow failed: {exc}")
 
@@ -98,8 +105,8 @@ def check() -> list[str]:
             )
             if r_m1.status_code != 200 or r_m2.status_code != 200:
                 failures.append(f"thread memory chat failed: {r_m1.status_code}, {r_m2.status_code}")
-            elif "C-1001" not in r_m2.json().get("answer", "") and not r_m2.json().get("answer"):
-                failures.append("follow-up answer did not reference C-1001")
+            elif sql("SELECT region FROM crm.accounts WHERE id='C-1001'").casefold() not in r_m2.json().get("answer", "").casefold():
+                failures.append("follow-up region does not match C-1001")
         except Exception as exc:
             failures.append(f"thread memory check failed: {exc}")
 

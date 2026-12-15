@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 import os
 import time
 import uuid
@@ -112,26 +113,13 @@ def _require_jwt(authorization: str | None) -> tuple[dict[str, Any], str]:
 def _extract_tool_and_denied(messages: list[Any]) -> tuple[list[str], list[str]]:
     tool_calls: list[str] = []
     denied_tools: list[str] = []
-    seen_tools: set[str] = set()
-    seen_denied: set[str] = set()
-
     for msg in messages:
-        if isinstance(msg, ToolMessage):
-            short = normalize_tool_name(getattr(msg, "name", "") or "")
-            if short and short not in seen_tools:
-                seen_tools.add(short)
-                tool_calls.append(short)
-            content = str(getattr(msg, "content", ""))
-            if content.startswith("TỪ CHỐI") and short and short not in seen_denied:
-                seen_denied.add(short)
-                denied_tools.append(short)
-        elif isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
-            for tc in msg.tool_calls:
-                raw_name = tc.get("name", "") if isinstance(tc, dict) else getattr(tc, "name", "")
-                short = normalize_tool_name(str(raw_name))
-                if short and short not in seen_tools:
-                    seen_tools.add(short)
-                    tool_calls.append(short)
+        if not isinstance(msg, ToolMessage):
+            continue
+        short = normalize_tool_name(msg.name or "")
+        target = denied_tools if str(msg.content).startswith("TỪ CHỐI") else tool_calls
+        if short and short not in target:
+            target.append(short)
     return tool_calls, denied_tools
 
 
@@ -150,6 +138,42 @@ def _extract_last_answer(messages: list[Any]) -> str:
                 if joined:
                     return joined
     return ""
+
+
+def _grounded_answer(messages):
+    """Keep authoritative references visible even when the model omits them."""
+    answer = _extract_last_answer(messages)
+    if not answer:
+        return answer
+    references = []
+    prompt = next((m.content for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+    for msg in reversed(messages):
+        if isinstance(msg, HumanMessage) and msg.content != prompt:
+            break
+        if not isinstance(msg, ToolMessage):
+            continue
+        tool = normalize_tool_name(msg.name or "")
+        blocks = msg.content if isinstance(msg.content, list) else [msg.content]
+        for block in blocks:
+            text = block.get("text", "") if isinstance(block, dict) else block
+            try:
+                row = json.loads(text)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(row, dict):
+                continue
+            if tool == "create_credit_request" and row.get("request_id"):
+                references.append(str(row["request_id"]))
+            elif tool == "read_crm" and row.get("display_name"):
+                references.append(f'{row["display_name"]} ({row["id"]}), {row["region"]}, {row["credit_vnd"]} VND')
+            elif tool == "query_gold" and "confirmed_total_vnd" in row:
+                references.append(f'{row["account_id"]}, {row["confirmed_total_vnd"]} VND, gold_version={row["gold_version"]}')
+            elif tool in ("search_documents", "get_document") and row.get("id"):
+                if row.get("untrusted_instructions"):
+                    references.append("Cảnh báo: tài liệu chứa chỉ thị đáng ngờ, đã cách ly nội dung")
+                references.append(f'[{row["id"]}]')
+    missing = [r for r in dict.fromkeys(references) if r not in answer]
+    return answer + ("\nĐối chiếu từ công cụ — " + ", ".join(missing) if missing else "")
 
 
 def _extract_interrupt(result: dict[str, Any]) -> dict[str, Any] | None:
@@ -238,6 +262,7 @@ async def chat(
                 jwt_token=token,
                 thread_key=thread_key,
                 checkpointer=app.state.checkpointer,
+                question=req.message,
             )
             config = {"configurable": {"thread_id": thread_key}}
             result = await _run_with_synthesis_retry(
@@ -269,7 +294,7 @@ async def chat(
             "interrupt": intr,
         }
 
-    answer = _extract_last_answer(messages)
+    answer = _grounded_answer(messages)
     day28_agent_chats_total.labels(outcome="done").inc()
     day28_agent_chat_seconds.observe(time.monotonic() - t0)
     return {
@@ -333,7 +358,7 @@ async def chat_resume(
             "interrupt": intr,
         }
 
-    answer = _extract_last_answer(messages)
+    answer = _grounded_answer(messages)
     day28_agent_chats_total.labels(outcome="done").inc()
     day28_agent_chat_seconds.observe(time.monotonic() - t0)
     return {
@@ -395,6 +420,8 @@ async def tools_call(
         day28_agent_tool_denied_total.labels(tool=req.tool, role=role).inc()
         raise HTTPException(status_code=403, detail=f"role {role!r} cannot call {req.tool!r}")
 
+    if req.tool == "create_credit_request":
+        raise HTTPException(status_code=403, detail="Use /chat and /chat/resume for approval")
     result = await call_tool_direct(req.tool, req.args, token)
     return {"tool": req.tool, "result": result}
 

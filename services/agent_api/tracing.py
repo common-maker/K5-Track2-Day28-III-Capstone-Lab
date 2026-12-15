@@ -79,15 +79,19 @@ def start_chat_trace(session_id: str) -> Iterator[None]:
 
     client = None
     lf_token = None
+    entered = False
     try:
         from langfuse import Langfuse, propagate_attributes
 
         client = Langfuse(public_key=pub, secret_key=sec, host=host)
         lf_token = _current_langfuse.set(client)
         with client.start_as_current_observation(name="agent-chat", as_type="span"):
-            with propagate_attributes(session_id=session_id):
+            with propagate_attributes(session_id=session_id, trace_name="agent-chat"):
+                entered = True
                 yield
     except Exception:
+        if entered:
+            raise
         # Never fail a chat request due to observability errors
         yield
     finally:
@@ -108,8 +112,12 @@ def start_span(name: str, input_data: Any = None) -> Iterator[None]:
     if client is None:
         yield
         return
+    entered = False
     try:
         with client.start_as_current_observation(name=name, as_type="span", input=input_data):
+            entered = True
             yield
     except Exception:
+        if entered:
+            raise
         yield

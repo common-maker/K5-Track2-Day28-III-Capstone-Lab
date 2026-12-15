@@ -5,6 +5,7 @@ from typing import Any
 
 import docker
 import requests
+from urllib3.exceptions import ReadTimeoutError
 from fastapi import FastAPI, Header, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field
@@ -100,7 +101,12 @@ def run_code(
         try:
             wait_result = container.wait(timeout=SANDBOX_TIMEOUT_SECONDS)
             exit_code = int(wait_result.get("StatusCode", 0))
-        except (TimeoutError, requests.exceptions.Timeout):
+        except (TimeoutError, requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+            # Docker SDK can wrap urllib3 read timeouts in ConnectionError on a Unix socket.
+            if (isinstance(exc, requests.exceptions.ConnectionError)
+                    and not isinstance(exc, requests.exceptions.Timeout)
+                    and not any(isinstance(arg, ReadTimeoutError) for arg in exc.args)):
+                raise
             timed_out = True
             exit_code = 137
             try:

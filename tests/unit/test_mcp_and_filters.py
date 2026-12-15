@@ -403,6 +403,9 @@ def test_get_document_respects_min_role(monkeypatch):
     try:
         with patch("services.mcp_knowledge.app._get_qdrant_client", return_value=qdrant):
             res = get_document("DOC-RISK-01")
+            filters = qdrant.scroll.call_args.kwargs["scroll_filter"].must
+            assert {f.key for f in filters} == {"min_role", "doc_id"}
+            assert next(f.match.any for f in filters if f.key == "min_role") == ["viewer"]
         assert "not found" in str(res).lower()
     finally:
         current_claims.reset(tok_v)

@@ -115,7 +115,7 @@ def test_compose_obs_services_ports_limits_and_env():
     expected_limits = {
         "clickhouse": "1200m",
         "redis": "192m",
-        "langfuse-web": "1g",
+        "langfuse-web": "1792m",
         "langfuse-worker": "768m",
         "prometheus": "384m",
         "grafana": "384m",

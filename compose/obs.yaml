@@ -11,7 +11,7 @@ services:
     volumes:
       - clickhouse_data:/var/lib/clickhouse
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8123/ping"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8123/ping"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -32,7 +32,7 @@ services:
 
   langfuse-web:
     image: langfuse/langfuse:3.227.1
-    mem_limit: 1g
+    mem_limit: 1792m
     networks:
       - obs-net
       - core-net
@@ -48,6 +48,8 @@ services:
       minio:
         condition: service_healthy
     environment:
+      NODE_OPTIONS: "--max-old-space-size=1200"
+      HOSTNAME: "0.0.0.0"
       DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
       NEXTAUTH_URL: http://127.0.0.1:28109
@@ -84,7 +86,7 @@ services:
       LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-Admin}
       LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD}
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/public/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3000/api/public/health"]
       interval: 15s
       timeout: 5s
       retries: 15
@@ -97,6 +99,8 @@ services:
       - obs-net
       - core-net
     depends_on:
+      langfuse-web:
+        condition: service_healthy
       clickhouse:
         condition: service_healthy
       redis:
@@ -106,6 +110,7 @@ services:
       minio:
         condition: service_healthy
     environment:
+      HOSTNAME: "0.0.0.0"
       DATABASE_URL: postgresql://langfuse:${LANGFUSE_DB_PASSWORD}@postgres:5432/langfuse
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET}
       SALT: ${LANGFUSE_SALT}
@@ -132,7 +137,7 @@ services:
       LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
       TELEMETRY_ENABLED: "false"
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3030/api/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:3030/api/health"]
       interval: 15s
       timeout: 5s
       retries: 15
@@ -148,6 +153,7 @@ services:
     ports:
       - "127.0.0.1:28106:9090"
     volumes:
+      - ./.work/prometheus:/run/day28:ro
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./infra/prometheus/slo.yaml:/etc/prometheus/slo.yaml:ro
       - prometheus_data:/prometheus

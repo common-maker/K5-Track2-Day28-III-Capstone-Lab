@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 import prometheus_client
 import pytest
 import requests
+from urllib3.exceptions import ReadTimeoutError
 from fastapi.testclient import TestClient
 
 
@@ -134,10 +135,14 @@ def test_run_success_returns_stdout_and_exit_code_zero(monkeypatch):
     container.remove.assert_called_once_with(force=True)
 
 
-def test_run_timeout_kills_and_returns_137(monkeypatch):
+@pytest.mark.parametrize("error", [
+    requests.exceptions.ReadTimeout("timed out"),
+    requests.exceptions.ConnectionError(ReadTimeoutError(None, None, "Read timed out.")),
+])
+def test_run_timeout_kills_and_returns_137(monkeypatch, error):
     monkeypatch.setenv("SANDBOX_TOKEN", "secret-token-1234567890123456")
     client, container = _make_mock_docker_client(
-        wait_side_effect=requests.exceptions.ReadTimeout("timed out"),
+        wait_side_effect=error,
         stdout=b"",
         stderr=b"",
     )
