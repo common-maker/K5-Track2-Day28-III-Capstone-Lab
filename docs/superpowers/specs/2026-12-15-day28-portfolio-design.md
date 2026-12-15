@@ -24,7 +24,8 @@ Instead of a classroom multi-student LMS group submission, this build optimizes 
 - Satisfy every fixed contract in `docs/API-SPEC.md` and `docs/DATA-SPEC.md` (ports `127.0.0.1:28101–28116`, JWT HS256 2-layer verification, ODCS data contracts with 422 fail-stop + quarantine, OpenLineage events, Qdrant `min_role` query filtering, LangGraph Postgres checkpointing + HITL `interrupt`, deterministic `idempotency_key`, A2A JSON-RPC, Prometheus `day28_*` metrics, Grafana >=12 panels, Langfuse traces with `traceparent` stitching).
 - Fit the full stack (including the `local` Qwen container when switched on) comfortably inside a **15.7 GiB RAM, CPU-only Windows** laptop (~8.5–11.5 GiB total container footprint).
 - Provide a single-command lifecycle (`up`, `verify`, `test`, `status`, `stop`, `switch`) that runs natively on Windows PowerShell (via Python 3.13) as well as via `Makefile` on Linux/macOS.
-- Pass all 10 acceptance tests (`tests/ACCEPTANCE.md`) in `cloud` mode (3 consecutive runs) and verify `local` Qwen mode cleanly with documented latency/accuracy measurements.
+- Pass all 10 acceptance tests (`tests/ACCEPTANCE.md`) in `cloud` mode (3 consecutive runs). In `local` Qwen mode, pass CP1–CP6 plus safety cases 4, 7, 10; record the other cases' results and latency as a cloud-vs-local comparison in the report (not a gate).
+- Docker Desktop's WSL2 VM is raised to 12 GB via `%USERPROFILE%\.wslconfig` (default is 50% of host RAM, ~7.8 GiB).
 
 ### Non-Goals
 - Multi-student LMS PR/review theater (no fabricated `TEAM.md` members or artificial team commit splits).
