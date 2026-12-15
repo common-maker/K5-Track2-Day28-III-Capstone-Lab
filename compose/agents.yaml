@@ -118,3 +118,36 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  agent-api:
+    build:
+      context: .
+      dockerfile: services/agent_api/Dockerfile
+    ports:
+      - "127.0.0.1:28101:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      ANALYST_PASSWORD: ${ANALYST_PASSWORD}
+      VIEWER_PASSWORD: ${VIEWER_PASSWORD}
+      AGENT_API_LLM_KEY: ${AGENT_API_LLM_KEY}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD}
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN}
+      A2A_TOKEN: ${A2A_TOKEN}
+      MCP_ROUTE: ${MCP_ROUTE:-litellm}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-http://langfuse-web:3000}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    networks:
+      - core-net
+      - agents-net
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
