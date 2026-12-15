@@ -23,3 +23,73 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  mcp-data:
+    build:
+      context: .
+      dockerfile: services/mcp_data/Dockerfile
+    ports:
+      - "127.0.0.1:28112:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      PIPELINE_TOKEN: ${PIPELINE_TOKEN}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - core-net
+      - agents-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mcp-knowledge:
+    build:
+      context: .
+      dockerfile: services/mcp_knowledge/Dockerfile
+    ports:
+      - "127.0.0.1:28113:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+      MCP_KNOWLEDGE_LLM_KEY: ${MCP_KNOWLEDGE_LLM_KEY}
+    depends_on:
+      qdrant:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    networks:
+      - core-net
+      - agents-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mcp-actions:
+    build:
+      context: .
+      dockerfile: services/mcp_actions/Dockerfile
+    ports:
+      - "127.0.0.1:28114:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - core-net
+      - agents-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

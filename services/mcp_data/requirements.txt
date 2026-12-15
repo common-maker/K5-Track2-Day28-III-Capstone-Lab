@@ -1,0 +1,6 @@
+mcp>=2.0.0
+httpx
+psycopg[binary]
+prometheus-client
+starlette
+uvicorn

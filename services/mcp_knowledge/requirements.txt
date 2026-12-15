@@ -1,0 +1,6 @@
+mcp>=2.0.0
+httpx
+qdrant-client
+prometheus-client
+starlette
+uvicorn
