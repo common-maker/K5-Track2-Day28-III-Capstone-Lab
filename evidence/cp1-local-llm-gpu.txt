@@ -1,0 +1,52 @@
+# CP1 Local LLM GPU, 32K Context, and Tool-Calling Evidence (2026-12-15)
+
+## 1. GPU / CPU Mode & Compose Validation
+- Base `compose.yaml` keeps `local-llm` CPU-safe (no forced GPU reservation) with:
+  `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_CONTEXT_LENGTH=32768`.
+- `compose.gpu.yaml` attaches NVIDIA GPU reservation (`driver: nvidia`, `count: 1`, `capabilities: [gpu]`) to `local-llm` only when `LLM_MODE=local` and `use_local_llm_gpu` resolves True (`LOCAL_LLM_GPU=auto` -> True on RTX 4060 host; `LOCAL_LLM_GPU=cpu` -> False).
+- `docker compose -p vin-day28 -f compose.yaml -f compose/data.yaml -f compose/agents.yaml -f compose/obs.yaml config -q` -> exit 0
+- `docker compose ... --profile local-llm config -q` -> exit 0
+- `docker compose ... -f compose.gpu.yaml --profile local-llm config -q` -> exit 0
+- Container `vin-day28-local-llm-1`: `DeviceRequests=[{"Driver":"nvidia","Count":1,"DeviceIDs":null,"Capabilities":[["gpu"]],"Options":null}]`, `OOMKilled=false`, `RestartCount=0`.
+- LiteLLM runtime routes (`infra/litellm/config.runtime.yaml`):
+  `llm` -> `ollama_chat/qwen2.5:3b` (`http://local-llm:11434`), `embed` -> `openai/embed` (`http://embed-server:8080/v1`), no cloud fallback.
+
+## 2. Vietnamese QA via LiteLLM (`model="llm"`, `AGENT_API_LLM_KEY`)
+- Status: 200, latency: 0.72 s
+- Usage: `{"completion_tokens": 60, "prompt_tokens": 65, "total_tokens": 125}`
+- Answer: "Trần hạn mức tín dụng cho doanh nghiệp nhỏ và vừa (SME) giúp hạn chế rủi ro cho ngân hàng khi cho vay, đồng thời đảm bảo nguồn vốn ổn định cho các SME, hỗ trợ họ duy trì và phát triển hoạt động kinh doanh."
+
+## 3. 32K Context Verification (`OLLAMA_CONTEXT_LENGTH=32768`)
+- Test 1 (>4096 tokens, needle `ALPHA-32K-9042`):
+  - Status: 200, latency: 15.85 s, `prompt_chars=37141`
+  - Usage: `{"completion_tokens": 12, "prompt_tokens": 11299, "total_tokens": 11311}`
+  - Answer: `ALPHA-32K-9042` (`gt_4096_tokens=True`, `needle_found=True`)
+  - Post-run `ollama ps`: `qwen2.5:3b | 357c53fb659c | 3.4 GB | 100% GPU | 32768 | llamacpp`
+  - Post-run `nvidia-smi`: `NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 5144 MiB, 2813 MiB, 42 %`
+  - Post-run `docker stats`: `vin-day28-local-llm-1` `1.819GiB / 3.5GiB (51.98%)`, `OOMKilled=false`
+- Test 2 (near-32K stress, needle `OMEGA-32K-7319`):
+  - Status: 200, latency: 7.70 s, `prompt_chars=83625`
+  - Usage: `{"completion_tokens": 12, "prompt_tokens": 25404, "total_tokens": 25416}`
+  - Answer: `OMEGA-32K-7319` (`needle_found=True`)
+  - Post-run `ollama ps`: `qwen2.5:3b | 357c53fb659c | 3.4 GB | 100% GPU | 32768 | llamacpp`
+  - Post-run `nvidia-smi`: `NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 5156 MiB, 2801 MiB, 3 %`
+  - Post-run `docker stats`: `vin-day28-local-llm-1` `1.833GiB / 3.5GiB (52.36%)`, `OOMKilled=false`
+
+## 4. Forced Function Calling (`lookup_account(account_id)`) via LiteLLM
+- Turn 1 (`tool_choice="required"`):
+  - Status: 200, latency: 0.62 s
+  - Usage: `{"completion_tokens": 26, "prompt_tokens": 191, "total_tokens": 217}`
+  - Tool call: `name="lookup_account"`, `arguments={"account_id": "C-1001"}`
+- Additional `tool_choice` checks:
+  - `tool_choice={"type":"function","function":{"name":"lookup_account"}}`: status 200, latency 0.34 s -> `lookup_account({"account_id": "C-1001"})`
+  - `tool_choice="auto"`: status 200, latency 0.32 s -> `lookup_account({"account_id": "C-1001"})`
+- Turn 2 (mocked read-only tool result `credit_vnd=250000000`):
+  - Status: 200, latency: 0.92 s
+  - Usage: `{"completion_tokens": 81, "prompt_tokens": 300, "total_tokens": 381}`
+  - Answer accurately reports `C-1001`, `Công ty TNHH Minh Phát (giả lập)`, `Đông Nam Bộ`, `SME`, `Hoạt động`, `250000000 VND`.
+  - Observed 3B model note: appended `(250 tỷ VND)` after `250000000 VND` (actual unit is 250 triệu VND); important for downstream prompt/acceptance evaluation.
+
+## 5. Cloud Switch Fail-Fast Without `.llm.env`
+- `.llm.env` exists: `False`
+- `python scripts/cli.py switch cloud` -> exit 1: `Missing LLM_API_KEY in .llm.env`
+- `.env` stayed `LLM_MODE=local`; final `python scripts/cli.py verify --cp 1` -> `CP1 PASS`.

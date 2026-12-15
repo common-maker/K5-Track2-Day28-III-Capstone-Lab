@@ -1,0 +1,6 @@
+viewer tools/list 8
+viewer mcp_data-read_crm ok has_account True permission_error False
+viewer mcp_data-read_erp error has_account False permission_error True
+analyst tools/list 8
+analyst mcp_data-read_crm ok has_account True permission_error False
+analyst mcp_data-read_erp ok has_account True permission_error False

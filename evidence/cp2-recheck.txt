@@ -1,0 +1,6 @@
+seed 28 checksum ea3a42648455a4b6546ed6aa14e5cb5f1606cf1897efc571be486ea6f9112226
+crm.accounts source 220 topic 220
+erp.orders source 2200 topic 2200
+erp.credit_requests source 325 topic 325
+CDC update seconds 1.03
+CP2 PASS

@@ -1,0 +1,25 @@
+ok pg_isready
+ok vector
+ok logical WAL
+ok MinIO buckets
+ok Qdrant denies anonymous
+ok Qdrant authorized
+ok LiteLLM
+ok invalid key denied
+ok embedding 384
+ok metrics
+ok llm
+CP1 PASS
+seed 28 checksum ea3a42648455a4b6546ed6aa14e5cb5f1606cf1897efc571be486ea6f9112226
+crm.accounts source 220 topic 220
+erp.orders source 2200 topic 2200
+erp.credit_requests source 325 topic 325
+CDC update seconds 1.03
+CP2 PASS
+Gold after source update 7
+Gold protected and restored 8
+Delete and replay verified 2765
+CP3 PASS
+CP4 PASS
+CP5 PASS
+CP6 PASS

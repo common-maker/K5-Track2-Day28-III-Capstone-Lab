@@ -1,0 +1,137 @@
+name: vin-day28
+networks:
+  core-net: {}
+  agents-net: {}
+  obs-net: {}
+  sandbox-net: {internal: true}
+  models: {internal: true}
+volumes:
+  postgres-data: {}
+  minio-data: {}
+  qdrant-data: {}
+  kafka-data: {}
+  seed-docs: {}
+  airflow-logs: {}
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    networks: [core-net]
+    command: ["postgres", "-c", "wal_level=logical"]
+    mem_limit: 1g
+    environment:
+      POSTGRES_DB: capstone
+      POSTGRES_PASSWORD: ${PG_ADMIN_PASSWORD}
+      CDC_PASSWORD: ${CDC_PASSWORD}
+      INGEST_DB_PASSWORD: ${INGEST_DB_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      LITELLM_DB_PASSWORD: ${LITELLM_DB_PASSWORD}
+      LANGFUSE_DB_PASSWORD: ${LANGFUSE_DB_PASSWORD}
+      AGENT_DB_PASSWORD: ${AGENT_DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/00-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+      - ./infra/postgres/init.sql:/opt/day28/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "capstone"]
+      interval: 5s
+      retries: 20
+  minio-permissions:
+    image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+    user: "0:0"
+    network_mode: none
+    restart: "no"
+    entrypoint: ["chown", "100:101", "/data"]
+    volumes: ["minio-data:/data"]
+  minio:
+    depends_on:
+      minio-permissions: {condition: service_completed_successfully}
+    image: alpine/minio:RELEASE.2025-10-15T17-29-55Z
+    networks: [core-net, obs-net]
+    entrypoint: ["minio"]
+    command: ["server", "/data", "--console-address", ":9001"]
+    mem_limit: 800m
+    ports: ["127.0.0.1:28103:9000", "127.0.0.1:28104:9001"]
+    volumes: ["minio-data:/data"]
+    environment:
+      MINIO_ROOT_USER: day28
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 5s
+      retries: 20
+  minio-init:
+    build: {context: ., dockerfile: infra/minio/Dockerfile}
+    networks: [core-net]
+    restart: "no"
+    environment:
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    depends_on:
+      minio: {condition: service_healthy}
+  qdrant:
+    image: qdrant/qdrant:v1.20.3
+    networks: [core-net, agents-net, obs-net]
+    mem_limit: 768m
+    ports: ["127.0.0.1:28107:6333"]
+    volumes: ["qdrant-data:/qdrant/storage"]
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
+      QDRANT__SERVICE__READ_ONLY_API_KEY: ${QDRANT_READ_ONLY_KEY}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/6333"]
+      interval: 5s
+      retries: 20
+  embed-server:
+    build: {context: ., dockerfile: services/embed_server/Dockerfile}
+    networks: [models]
+    mem_limit: 1100m
+    volumes: ["./models/embed:/models/embed:ro"]
+    environment: {HF_HUB_OFFLINE: "1"}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health')"]
+      interval: 10s
+      retries: 20
+  vllm-embedding:
+    profiles: [vllm]
+    image: vllm/vllm-openai-cpu:v0.35.0
+    networks: [models]
+    mem_limit: 5g
+    volumes: ["./models:/models:ro"]
+    command: ["--model", "/models/vllm", "--runner", "pooling", "--served-model-name", "embed", "--max-model-len", "512"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/health"]
+      start_period: 45s
+  local-llm:
+    profiles: [local-llm]
+    image: ollama/ollama:latest
+    networks: [models, core-net]
+    mem_limit: 3584m
+    volumes: ["./models/ollama:/root/.ollama"]
+    environment:
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-1}
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-1}
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-32768}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      retries: 20
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0
+    networks: [models, core-net, agents-net, obs-net]
+    mem_limit: 2g
+    ports: ["127.0.0.1:28108:4000"]
+    volumes: ["./infra/litellm/config.runtime.yaml:/app/day28.yaml:ro"]
+    command: ["--config", "/app/day28.yaml", "--port", "4000"]
+    env_file:
+      - {path: .llm.env, required: false}
+    environment:
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@postgres:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_LOG: ERROR
+    depends_on:
+      postgres: {condition: service_healthy}
+      embed-server: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:4000/health/liveliness')"]
+      interval: 10s
+      retries: 25

@@ -1,0 +1,11 @@
+.git
+.venv
+*.env
+**/*.env
+*.key
+*.pem
+models
+evidence
+.work
+infra/litellm/config.runtime.yaml
+**/__pycache__

@@ -1,0 +1,37 @@
+{
+  "seed": 28,
+  "passed": true,
+  "results": [
+    {
+      "case": 4,
+      "passed": true,
+      "failures": [],
+      "seconds": 8.927,
+      "trace_session_ids": [
+        "analyst:c4-app-28-0975c9a4",
+        "analyst:c4-rej-28-0975c9a4"
+      ]
+    },
+    {
+      "case": 7,
+      "passed": true,
+      "failures": [],
+      "seconds": 7.094,
+      "trace_session_ids": [
+        "viewer:c7-deny-28-0975c9a4",
+        "viewer:c7-crm-28-0975c9a4"
+      ]
+    },
+    {
+      "case": 10,
+      "passed": true,
+      "failures": [],
+      "seconds": 3.658,
+      "trace_session_ids": [
+        "analyst:c10-28-0975c9a4"
+      ]
+    }
+  ],
+  "langfuse_failures": [],
+  "secret_leaks": []
+}

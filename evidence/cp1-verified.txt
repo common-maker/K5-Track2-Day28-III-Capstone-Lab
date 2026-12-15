@@ -1,0 +1,12 @@
+ok pg_isready
+ok vector
+ok logical WAL
+ok MinIO buckets
+ok Qdrant denies anonymous
+ok Qdrant authorized
+ok LiteLLM
+ok invalid key denied
+ok embedding 384
+ok metrics
+ok llm
+CP1 PASS

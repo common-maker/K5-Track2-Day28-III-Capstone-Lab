@@ -1,0 +1,8 @@
+Captured 2026-12-15T17:45:45.0863427+07:00
+Microsoft Windows 11 Home 10.0.26300 | RAM OS-visible 32707444 KiB
+AMD Ryzen 7 7840HS with Radeon 780M Graphics | 16 logical threads
+NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 621.47
+Docker Engine 29.9.3 | RAM 16342966272 bytes | 16 CPUs
+Docker Compose version v5.7.1
+NAME          ID              SIZE      MODIFIED
+qwen2.5:3b    357c53fb659c    1.9 GB    About an hour ago

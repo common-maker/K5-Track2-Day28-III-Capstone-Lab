@@ -1,0 +1,51 @@
+2026-12-15T22:42:59.254391+07:00 local final-after seed=28 qwen2.5:3b GPU A=f76d319+local B=ed8bc2e C=3f32635 +integration fixes
+Docker stats --no-stream, usage / limit, not RSS. 23 running, 9.71 GiB total usage.
+vin-day28-agent-api-1 127.1MiB / 384MiB
+vin-day28-airflow-1 866.6MiB / 1.465GiB
+vin-day28-airflow-scheduler-1 527.6MiB / 1.465GiB
+vin-day28-clickhouse-1 875.5MiB / 1.172GiB
+vin-day28-connect-1 612.1MiB / 900MiB
+vin-day28-embed-server-1 692.8MiB / 1.074GiB
+vin-day28-grafana-1 240.8MiB / 384MiB
+vin-day28-kafka-1 401.5MiB / 900MiB
+vin-day28-langfuse-web-1 1020MiB / 1.75GiB
+vin-day28-langfuse-worker-1 411.3MiB / 768MiB
+vin-day28-litellm-1 1012MiB / 2GiB
+vin-day28-local-llm-1 1.8GiB / 3.5GiB
+vin-day28-mcp-actions-1 66.3MiB / 256MiB
+vin-day28-mcp-data-1 69.19MiB / 256MiB
+vin-day28-mcp-knowledge-1 99.24MiB / 256MiB
+vin-day28-minio-1 297.2MiB / 800MiB
+vin-day28-pipeline-1 239.6MiB / 1.66GiB
+vin-day28-postgres-1 138MiB / 1GiB
+vin-day28-prometheus-1 53.26MiB / 384MiB
+vin-day28-qdrant-1 204.5MiB / 768MiB
+vin-day28-redis-1 13.79MiB / 192MiB
+vin-day28-research-agent-1 82.09MiB / 256MiB
+vin-day28-sandbox-runner-1 47.02MiB / 256MiB
+
+2026-12-15T22:48:01.617788+07:00 local final-idle-5min seed=28 qwen2.5:3b GPU A=f76d319+local B=ed8bc2e C=3f32635 +integration fixes
+Docker stats --no-stream, usage / limit, not RSS. 23 running, 8.66 GiB total usage.
+vin-day28-agent-api-1 127.1MiB / 384MiB
+vin-day28-airflow-1 864.7MiB / 1.465GiB
+vin-day28-airflow-scheduler-1 594.4MiB / 1.465GiB
+vin-day28-clickhouse-1 888.9MiB / 1.172GiB
+vin-day28-connect-1 609.5MiB / 900MiB
+vin-day28-embed-server-1 692.4MiB / 1.074GiB
+vin-day28-grafana-1 240.9MiB / 384MiB
+vin-day28-kafka-1 408.1MiB / 900MiB
+vin-day28-langfuse-web-1 971.8MiB / 1.75GiB
+vin-day28-langfuse-worker-1 410.9MiB / 768MiB
+vin-day28-litellm-1 1010MiB / 2GiB
+vin-day28-local-llm-1 806.2MiB / 3.5GiB
+vin-day28-mcp-actions-1 66MiB / 256MiB
+vin-day28-mcp-data-1 68.63MiB / 256MiB
+vin-day28-mcp-knowledge-1 99.82MiB / 256MiB
+vin-day28-minio-1 215.5MiB / 800MiB
+vin-day28-pipeline-1 250.4MiB / 1.66GiB
+vin-day28-postgres-1 138.2MiB / 1GiB
+vin-day28-prometheus-1 59.17MiB / 384MiB
+vin-day28-qdrant-1 203.2MiB / 768MiB
+vin-day28-redis-1 14.02MiB / 192MiB
+vin-day28-research-agent-1 81.77MiB / 256MiB
+vin-day28-sandbox-runner-1 47.09MiB / 256MiB

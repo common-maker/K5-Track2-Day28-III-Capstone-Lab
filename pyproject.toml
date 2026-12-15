@@ -1,0 +1,14 @@
+[project]
+name = "vin-day28"
+version = "0.1.0"
+requires-python = ">=3.13"
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx", "pyjwt", "pyyaml", "psycopg[binary]", "prometheus-client", "duckdb", "deltalake>=1.7,<2", "pyarrow", "qdrant-client", "mcp>=1.24,<2", "langchain-mcp-adapters", "langgraph-checkpoint-postgres", "langfuse", "langgraph", "langchain", "langchain-openai", "docker", "fastapi", "a2a-sdk>=1.4,<2", "python-dotenv"]
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/unit"]
