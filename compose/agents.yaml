@@ -93,3 +93,28 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  research-agent:
+    build:
+      context: .
+      dockerfile: services/research_agent/Dockerfile
+    ports:
+      - "127.0.0.1:28111:8000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      A2A_TOKEN: ${A2A_TOKEN}
+      RESEARCH_AGENT_LLM_KEY: ${RESEARCH_AGENT_LLM_KEY}
+    depends_on:
+      mcp-knowledge:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    networks:
+      - core-net
+      - agents-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

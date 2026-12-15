@@ -1,0 +1,7 @@
+a2a-sdk
+fastapi
+uvicorn
+httpx
+mcp>=2.0.0
+pyjwt
+prometheus-client
