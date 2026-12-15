@@ -1,0 +1,24 @@
+2026-12-15T22:54:41.795358+07:00
+CP6 PASS
+agent-api UP
+litellm UP
+mcp-actions UP
+mcp-data UP
+mcp-knowledge UP
+pipeline UP
+prometheus UP
+qdrant UP
+research-agent UP
+sandbox-runner UP
+Targets Up series=[10]
+Chat Availability (1h) series=[1]
+Agent vs LiteLLM p95 Latency (s) series=[1, 1]
+LLM Spend (USD) series=[1]
+Tokens In / Out series=[1, 1]
+Gold Version series=[1]
+Bronze Heartbeat & Publish Time series=[1, 1]
+CDC Delay (s) series=[1]
+Tool Calls by Name series=[1]
+Denied Tools by Role series=[2]
+Sandbox Outcomes series=[2]
+A2A Outcomes series=[1]

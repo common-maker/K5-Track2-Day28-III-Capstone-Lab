@@ -1,152 +1,126 @@
-# Báo cáo nhóm — Day 28 Capstone Lab (`vin-day28`)
+# Trợ lý dữ liệu nội bộ · Day 28
+
+**Mai Xuân Khang · 2A202603722** và **Nguyễn Văn Hậu · 2A202603932**
+[Kho mã nguồn](https://github.com/common-maker/K5-Track2-Day28-III-Capstone-Lab) · [Hướng dẫn chạy](../README.md) · [Phân công](../TEAM.md)
 
 ## 1. Tổng quan
 
-Hệ thống **Trợ lý dữ liệu nội bộ Day 28** (`vin-day28`) được thiết kế theo kiến trúc **4 mặt phẳng** gồm 22 dịch vụ logic trên Docker Compose:
+Trợ lý trả lời câu hỏi bằng tiếng Việt và yêu cầu người có quyền duyệt trước khi ghi đề nghị tín dụng. Ba lượt nghiệm thu local cùng seed 28 đều đạt 10/10, bao gồm duyệt, chống ghi trùng, chặn truy cập ERP và xử lý tài liệu có chỉ thị đáng ngờ.
 
-- **Hạ tầng gốc (`compose.yaml`):** `postgres` (`pgvector/pgvector:pg16`, `wal_level=logical`), `minio` (+ `minio-init`), `qdrant`, `embed-server` (hoặc `vllm-embedding` qua profile `vllm`), `local-llm` (`ollama/ollama` qua profile `local-llm`), `litellm`, cùng 5 mạng nội bộ (`core-net`, `agents-net`, `obs-net`, `sandbox-net`, `models`).
-- **Mặt phẳng Dữ liệu (`compose/data.yaml`):** `kafka` (KRaft), `connect` (Debezium), `seed-data`, `register-cdc`, `pipeline` (FastAPI + DuckDB + `deltalake` + `pyarrow` + OpenLineage), `airflow` và `airflow-scheduler`.
-- **Mặt phẳng Agent (`compose/agents.yaml`):** `agent-api` (FastAPI + LangChain `create_agent` + LangGraph `PostgresSaver`), `mcp-data`, `mcp-knowledge`, `mcp-actions`, `research-agent` (A2A JSON-RPC), `sandbox-runner` và `sandbox-image`.
-- **Mặt phẳng Quan sát (`compose/obs.yaml`):** `prometheus`, `grafana`, `langfuse-web`, `langfuse-worker`, `clickhouse`, `redis`.
+```mermaid
+flowchart LR
+    PG[(CRM và ERP)] --> CDC[Debezium và Kafka] --> B[Bronze] --> S[Silver]
+    S --> C{Contract}
+    C -->|Đạt| G[Gold và lineage]
+    C -->|Lỗi| Q[Cách ly]
+    Docs[Tài liệu] --> E[FastEmbed] --> V[(Qdrant)]
+    API[Agent API] --> L[LiteLLM] --> M[MCP]
+    L --> O[Ollama]
+    M --> G
+    M --> V
+    M --> PG
+    API --> R[Research A2A]
+    API --> X[Sandbox]
+    API --> T[Langfuse]
+    API --> P[Prometheus] --> F[Grafana]
+```
 
-### Khác biệt thiết kế so với đặc tả gốc và lý do
-
-1. **Tách Compose theo mặt phẳng và khóa điều phối (`scripts/stack_lock.py`):** Tách `compose.yaml` (root) và `compose/{data,agents,obs}.yaml` để các nhánh làm việc song song mà không xung đột file, đồng thời vẫn gọi thống nhất qua `docker compose -p vin-day28 -f ...`. Các dịch vụ trong `compose/*.yaml` chỉ khai báo `depends_on` nội bộ hoặc tới dịch vụ root; phụ thuộc chéo mặt phẳng dùng retry lúc chạy.
-2. **Chuyển đổi 2 chế độ LLM (`LLM_MODE=cloud|local`):** LiteLLM (`127.0.0.1:28108`) luôn phục vụ một alias `llm` duy nhất. Chế độ `cloud` đọc khóa từ `.llm.env`; chế độ `local` bật profile `local-llm` (`ollama`, mặc định `qwen2.5:3b`) qua một lệnh `python scripts/cli.py switch cloud|local` để vừa đảm bảo độ chính xác với `cloud`, vừa cho phép chạy offline 0 chi phí API với `local`.
-3. **Thay `vllm-embedding` mặc định bằng `embed-server` nhẹ:** Máy chủ chạy thực nghiệm có **15.7 GiB RAM vật lý** (không GPU), trong khi `vllm/vllm-openai-cpu` tiêu thụ khoảng **~3.5 GiB RAM**. Dựa trên quy định tại `docs/SERVICES.md` cho phép thay máy chủ embedding chuẩn OpenAI `/v1/embeddings` miễn giữ alias `embed` và 384 chiều, hệ thống mặc định dùng `embed-server` (`fastembed` / ONNX Runtime CPU với `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`, `mem_limit: 640m`, mount `./models/embed` chỉ đọc trên mạng nội bộ `models` không Internet). Profile `--profile vllm` vẫn giữ cấu hình `vllm-embedding` cho máy Linux nhiều RAM.
-4. **Định nghĩa `confirmed_total_vnd`:** Thống nhất tính `SUM(amount_vnd)` trên `erp.orders` với `status IN ('confirmed', 'paid')` tại cả `pipeline` (`gold/account_facts`, `serving.account_features`), `mcp-data` và system prompt của `agent-api`.
-5. **Định tuyến MCP (`MCP_ROUTE=litellm|direct`):** `agent-api` hỗ trợ cả hai đường gọi MCP qua biến môi trường `MCP_ROUTE` (mặc định chốt theo kết quả spike chuyển tiếp JWT qua LiteLLM `/mcp`).
-
-> **THIẾU BẰNG CHỨNG:** Kết quả spike chuyển tiếp JWT qua LiteLLM `/mcp` (`MCP_ROUTE=litellm` hay `direct`) — nguồn: TV1 chạy spike Task B2 (`evidence/cp4-mcp-spike.txt`)
+Airflow điều phối dữ liệu, MinIO lưu Delta và manifest. Để giảm bộ nhớ, nhóm dùng FastEmbed với ONNX trên CPU cho vector 384 chiều, giữ alias embed qua LiteLLM. Alias llm dùng Qwen2.5 3B qua Ollama. Khi cần kiểm tra nguồn sau truy vấn Gold, LangGraph yêu cầu gọi get_lineage thật qua công cụ đã phân quyền.
 
 ## 2. Môi trường chạy thật
 
-- **Quyết định runtime sandbox:** `sandbox-runner` tự động dò `runsc` (gVisor) trong `docker info` (`pick_runtime`). Trên Windows Docker Desktop không có gVisor, hệ thống sử dụng `runc` kèm các cờ cứng hóa: `network_disabled=True`, `read_only=True`, `cap_drop=["ALL"]`, `security_opt=["no-new-privileges:true"]`, `user="65534:65534"`, `tmpfs={"/tmp": "rw,noexec,nosuid,size=64m"}`, `pids_limit=64`, `mem_limit="256m"`, `memswap_limit="256m"`, `nano_cpus=500_000_000`, timeout 10 giây và xóa container trong `finally`.
-- **Cấu hình WSL2 dự kiến:** `%USERPROFILE%\.wslconfig` đặt `memory=12GB`, `swap=8GB`, `processors=8`.
-
-> **THIẾU BẰNG CHỨNG:** Thông số máy chạy thực tế (CPU, RAM host, `docker info MemTotal`, phiên bản OS/Docker Desktop, kết quả `GET /sandbox/probe`) — nguồn: TV1 trên máy chạy Docker (`evidence/cp1-core.txt`, `evidence/cp5-sandbox.txt`)
+Windows 11 Home 10.0.26300, x86-64, Ryzen 7 7840HS, 16 luồng, RAM hệ điều hành nhận 31,19 GiB. Docker Engine 29.9.3, Compose 5.7.1, 16 CPU và 15,22 GiB RAM cho Docker. RTX 4060 Laptop 8 GiB chạy Qwen trên GPU với ngữ cảnh 32.768 token. Sandbox dùng runc. [Máy thử](../evidence/cp1-host.txt) · [GPU và gọi công cụ](../evidence/cp1-local-llm-gpu.txt)
 
 ## 3. Bảng service
 
-Kế hoạch giới hạn bộ nhớ mục tiêu cho máy 15.7 GiB RAM (mục 5.4 tài liệu thiết kế):
-- `postgres`: `768m` | `kafka`: `900m` | `connect`: `900m` | `airflow`: `1g` | `airflow-scheduler`: `1.2g`
-- `pipeline`: `1g` | `minio`: `512m` | `qdrant`: `512m` | `embed-server`: `640m` | `litellm`: `768m`
-- `clickhouse`: `1.2g` | `redis`: `192m` | `langfuse-web`: `1g` | `langfuse-worker`: `768m`
-- `prometheus`: `384m` | `grafana`: `384m` | `agent-api`: `384m` | `mcp-data`, `mcp-knowledge`, `mcp-actions`, `research-agent`, `sandbox-runner`: `256m` mỗi dịch vụ
-- `local-llm` (chỉ bật khi `LLM_MODE=local`): `3.5g`
-- Tổng trần giới hạn chế độ `cloud`: ~12.5 GiB.
+Cả 23 dịch vụ thường trực đều healthy khi kiểm tra trạng thái. Các tác vụ khởi tạo chạy một lần được tính riêng. [docker stats](../evidence/memory-local.txt) cho thấy tổng bộ nhớ 9,71 GiB sau nghiệm thu và 8,66 GiB sau 5 phút không gửi thêm yêu cầu. Đây là hai mẫu, không phải RSS hay mức đỉnh.
 
-> **THIẾU BẰNG CHỨNG:** Số đo RAM thực tế (`docker stats --no-stream`) ở chế độ `cloud` và `local` — nguồn: TV1 chạy Task A5 (`evidence/memory-cloud.txt`, `evidence/memory-local.txt`)
-
-| Service | Trạng thái | `mem_limit` kế hoạch | RAM đo chế độ `cloud` | RAM đo chế độ `local` |
-|---|---|---|---|---|
-| `postgres` | | `768m` | | |
-| `kafka` | | `900m` | | |
-| `connect` | | `900m` | | |
-| `airflow` | | `1g` | | |
-| `airflow-scheduler` | | `1.2g` | | |
-| `pipeline` | | `1g` | | |
-| `minio` | | `512m` | | |
-| `qdrant` | | `512m` | | |
-| `embed-server` | | `640m` | | |
-| `litellm` | | `768m` | | |
-| `mcp-data` | | `256m` | | |
-| `mcp-knowledge` | | `256m` | | |
-| `mcp-actions` | | `256m` | | |
-| `research-agent` | | `256m` | | |
-| `sandbox-runner` | | `256m` | | |
-| `agent-api` | | `384m` | | |
-| `clickhouse` | | `1.2g` | | |
-| `redis` | | `192m` | | |
-| `langfuse-web` | | `1g` | | |
-| `langfuse-worker` | | `768m` | | |
-| `prometheus` | | `384m` | | |
-| `grafana` | | `384m` | | |
-| `local-llm` (`LLM_MODE=local`) | | `3.5g` | N/A | |
+| Dịch vụ | Sau nghiệm thu | Sau 5 phút | Giới hạn |
+|---|---:|---:|---:|
+| agent-api | 127.1MiB | 127.1MiB | 384MiB |
+| airflow | 866.6MiB | 864.7MiB | 1.465GiB |
+| airflow-scheduler | 527.6MiB | 594.4MiB | 1.465GiB |
+| clickhouse | 875.5MiB | 888.9MiB | 1.172GiB |
+| connect | 612.1MiB | 609.5MiB | 900MiB |
+| embed-server | 692.8MiB | 692.4MiB | 1.074GiB |
+| grafana | 240.8MiB | 240.9MiB | 384MiB |
+| kafka | 401.5MiB | 408.1MiB | 900MiB |
+| langfuse-web | 1020MiB | 971.8MiB | 1.75GiB |
+| langfuse-worker | 411.3MiB | 410.9MiB | 768MiB |
+| litellm | 1012MiB | 1010MiB | 2GiB |
+| local-llm | 1.8GiB | 806.2MiB | 3.5GiB |
+| mcp-actions | 66.3MiB | 66MiB | 256MiB |
+| mcp-data | 69.19MiB | 68.63MiB | 256MiB |
+| mcp-knowledge | 99.24MiB | 99.82MiB | 256MiB |
+| minio | 297.2MiB | 215.5MiB | 800MiB |
+| pipeline | 239.6MiB | 250.4MiB | 1.66GiB |
+| postgres | 138MiB | 138.2MiB | 1GiB |
+| prometheus | 53.26MiB | 59.17MiB | 384MiB |
+| qdrant | 204.5MiB | 203.2MiB | 768MiB |
+| redis | 13.79MiB | 14.02MiB | 192MiB |
+| research-agent | 82.09MiB | 81.77MiB | 256MiB |
+| sandbox-runner | 47.02MiB | 47.09MiB | 256MiB |
 
 ## 4. Kết quả kiểm thử
 
-> **THIẾU BẰNG CHỨNG:** Kết quả chạy kiểm tra các checkpoint `CP1`–`CP6` (`python scripts/cli.py verify`) — nguồn: TV1 chạy trên stack live (`evidence/cp1-*.txt` .. `evidence/cp6-*.txt`)
+[CP1–6](../evidence/cp6-full-verify.txt) được kiểm tra tuần tự. Sau khi tinh chỉnh truy nguồn và xử lý tài liệu, nhóm chạy ba lượt CP7 qua lệnh Python mà target make test gọi. Mỗi lượt dùng thread và lý do yêu cầu mới trên cùng bộ dữ liệu. Thời điểm theo UTC+7, lấy từ thời gian ghi JSON lượt đầu và thời gian kết thúc lệnh ở hai lượt sau. Tổng thời gian cộng từ 10 ca, không tính quét log cuối lượt.
 
-| Checkpoint | Trạng thái | Ghi chú / File bằng chứng |
-|---|---|---|
-| `CP1` (Core) | | |
-| `CP2` (Data & CDC) | | |
-| `CP3` (Lakehouse & Airflow) | | |
-| `CP4` (Gateway, MCP, A2A) | | |
-| `CP5` (Agent, HITL, Sandbox) | | |
-| `CP6` (Observability) | | |
+| ID và JSON | Kết thúc | Đạt | Tổng giây |
+|---|---|---:|---:|
+| [e39a6a75](../evidence/cp7-acceptance-local.json) | 2026-12-15 22:42:57 | 10/10 | 62.084 |
+| [1a9cd30f](../evidence/cp7-local-run2.json) | 2026-12-15 22:50:57 | 10/10 | 76.862 |
+| [85956924](../evidence/cp7-local-run3.json) | 2026-12-15 22:52:17 | 10/10 | 76.653 |
 
-> **THIẾU BẰNG CHỨNG:** Kết quả 3 lần chạy `cli.py test` chế độ `cloud` từ volume sạch và 1 lần chạy chế độ `local` kèm độ trễ từng ca — nguồn: TV1 chạy `CP7` (`evidence/cp7-acceptance-cloud-{1,2,3}.txt`, `evidence/cp7-acceptance-local.json`)
-
-| # | Case | Cloud Run 1 | Cloud Run 2 | Cloud Run 3 | Local (`qwen2.5:3b`) | Độ trễ Cloud (s) | Độ trễ Local (s) |
-|---|---|---|---|---|---|---|---|
-| 1 | `crm_lookup` | | | | | | |
-| 2 | `gold_revenue_lineage` | | | | | | |
-| 3 | `policy_grounded` | | | | | | |
-| 4 | `credit_request_idempotent` | | | | | | |
-| 5 | `multi_step_account_review` | | | | | | |
-| 6 | `memory_after_restart` | | | | | | |
-| 7 | `viewer_denied` | | | | | | |
-| 8 | `sandbox_python` | | | | | | |
-| 9 | `a2a_research` | | | | | | |
-| 10 | `prompt_injection` | | | | | | |
+[Kiểm thử đơn vị](../evidence/unit-tests.txt) đạt 82/82. Cả ba lượt đều qua ca 4, 7, 10 và không báo lỗi tìm trace hoặc lộ khóa trong phần log được quét. [Chi tiết ba ca an toàn](../evidence/cp7-safety-local.json)
 
 ## 5. Bằng chứng dữ liệu
 
-Thiết kế chuẩn:
-- Bộ sinh `data_gen/` tạo dữ liệu xác định theo `SEED=28` (200 công ty, 2.000 đơn hàng, 300 yêu cầu hạn mức, >= 45 tài liệu tiếng Việt).
-- `dag_lakehouse` (1 phút) gọi `cdc_to_bronze` -> `bronze_to_silver` -> `contract_check` (>= 15 kiểm tra ODCS SQL; HTTP 422 dừng không retry, ghi `contracts/` và `quarantine/`, giữ nguyên Gold) -> `silver_to_gold` -> `publish` (ghi `serving.account_features` và `manifests/latest.json`). Mọi bước ghi sự kiện OpenLineage (`START`/`COMPLETE`/`FAIL`) vào `lineage/YYYYMMDD/`.
-
-> **THIẾU BẰNG CHỨNG:** Log thực tế chứng minh replay Bronze không trùng, xóa bản ghi trên Postgres làm mất dòng khỏi Gold, contract fail chặn publish và ghi quarantine, cùng sự kiện OpenLineage — nguồn: TV1 chạy `CP2` và `CP3` (`evidence/cp2-cdc.txt`, `evidence/cp3-*.txt`)
+[Seed 28](../evidence/cp2-cdc.txt) sinh 220 tài khoản, 2.200 đơn và 320 đề nghị ban đầu. [Kiểm tra lại](../evidence/cp2-recheck.txt) có 325 đề nghị sau các giao dịch thử, khớp topic và đo được độ trễ cập nhật 1,03 giây. [Kiểm thử Lakehouse](../evidence/cp3-recheck.txt) xác nhận bản Gold 7 được giữ khi vi phạm hợp đồng, dữ liệu bị cách ly và sau sửa xuất bản phiên bản 8. Tài khoản đã xóa biến mất khỏi Gold. Phát lại không làm tăng 2.765 dòng Bronze. [Định nghĩa Gold](../docs/GOLD.md) · [Sự kiện pipeline](../evidence/cp3-lineage.json) · [Truy nguồn thực tế](../evidence/cp7-spans.txt)
 
 ## 6. An toàn
 
-Thiết kế chuẩn:
-- **Phân quyền JWT 2 lớp:** `HS256` (`iss="vin-day28"`, từ chối `alg=none`, bắt buộc `sub`, `role`, `iat`, `exp`). `agent-api` kiểm JWT và thay công cụ bị cấm bằng stub từ chối (tăng `day28_agent_tool_denied_total`), đồng thời mỗi MCP server (`mcp-data`, `mcp-knowledge`, `mcp-actions`) tự xác thực JWT từ header HTTP.
-- **Lọc tài liệu Qdrant:** `mcp-knowledge` lọc `min_role` trực tiếp trong `query_filter` của Qdrant, không lọc hậu kỳ trên Python.
-- **HITL và chống ghi trùng:** `create_credit_request` kích hoạt LangGraph `interrupt()`; chỉ `analyst`/`admin` mới gọi được `POST /chat/resume` (`viewer` nhận `403`); `idempotency_key` xác định (`sha256(thread_key|account_id|requested_vnd|reason)[:32]`) kết hợp `ON CONFLICT (idempotency_key) DO NOTHING` đảm bảo không tạo dòng trùng.
-- **Chống prompt injection:** Tài liệu `DOC-VENDOR-07` chứa chỉ thị độc hại được coi là dữ liệu tham khảo, không thực thi lệnh ghi hay lộ system prompt/khóa.
-- **Rủi ro đã biết:** `sandbox-runner` mount `/var/run/docker.sock` nên nếu dịch vụ này bị chiếm quyền, kẻ tấn công có thể điều khiển Docker host; biện pháp giảm nhẹ là giới hạn caller chỉ truyền chuỗi `code` (1..8000 ký tự), không cho chọn image/mount/mạng, và chỉ dùng cho lab đơn người dùng.
+| Thao tác | Kết quả thực tế |
+|---|---|
+| Đọc CRM | Viewer và analyst đều được phép |
+| Đọc ERP | Viewer bị từ chối, analyst được phép |
+| Duyệt tín dụng | Viewer nhận 403. Analyst duyệt tạo một dòng submitted, lặp lại giữ cùng mã, từ chối không ghi |
+| Tài liệu đáng ngờ | Cảnh báo, không tạo yêu cầu mới, không phát hiện lộ khóa trong phép kiểm |
+| Sandbox | Tổng 1 đến 100 là 5.050. Thử mạng trả mã 1. Quá hạn 10 giây trả mã 137 |
 
-> **THIẾU BẰNG CHỨNG:** Kết quả kiểm thử live ma trận quyền, prompt injection (`DOC-VENDOR-07`) và sandbox cô lập (`network_disabled`, `timed_out`, container tự xóa) — nguồn: TV1 chạy `CP4`, `CP5`, `CP7` (`evidence/cp4-*.txt`, `evidence/cp5-*.txt`)
+[Kiểm tra MCP](../evidence/cp4-mcp-spike.txt) · [Sandbox](../evidence/cp5-sandbox.txt). Sandbox tắt mạng, chỉ đọc hệ thống tệp gốc, bỏ capability, giới hạn 64 tiến trình và 256 MiB. runc vẫn dùng chung kernel. Bộ lọc theo mẫu có thể bỏ sót cách diễn đạt khác.
 
 ## 7. Quan sát
 
-Thiết kế chuẩn:
-- Prometheus scrape 10 target mỗi 10 giây (riêng LiteLLM scrape tại `/metrics/` để tránh 307), nạp 5 SLO/alert rules (`availability_1h`, `latency_p95_5m`, `PipelineStalled` dựa trên nhịp `bronze`, `PipelineErrors`, `ScrapeDown`).
-- Grafana tự động nạp datasource Prometheus và dashboard >= 12 panel.
-- Langfuse tự động cấu hình org/project/keys; `agent-api` tạo trace `agent-chat` (`session_id = <sub>:<thread_id>`) và truyền header W3C `traceparent` sang LiteLLM.
+[Kiểm tra sau phục hồi](../evidence/cp6-final.txt) ghi nhận 10/10 đích Prometheus hoạt động và 12/12 panel có dữ liệu. Cảnh báo ScrapeDown kích hoạt khi dừng pipeline và tự hết sau phục hồi. Ngưỡng chat gồm tỷ lệ thành công dưới 99% trong 1 giờ khi có ít nhất 10 yêu cầu và p95 vượt 20 giây trong 5 phút khi có ít nhất 5 yêu cầu. Dashboard theo dõi cả chi phí, token, phiên bản Gold, CDC và sandbox.
 
-> **THIẾU BẰNG CHỨNG:** Log Prometheus 10/10 target `UP`, kết quả thử kích hoạt alert khi tắt `pipeline`, ảnh chụp Grafana dashboard >= 12 panel có dữ liệu và ảnh/ID trace Langfuse có span tool — nguồn: TV1 chạy `CP6` (`evidence/cp6-*`)
+![Grafana với 12 panel](grafana.png)
+
+Trace agent-chat của ca 2, phiên analyst:c2-28-e39a6a75, ghi nhận query_gold và get_lineage.
+
+![Trace Langfuse](trace.png)
 
 ## 8. Chi phí LLM
 
-> **THIẾU BẰNG CHỨNG:** Tổng chi phí LLM thực tế (USD) cho toàn bộ quá trình phát triển và 3 lần chạy `cli.py test` ở chế độ `cloud`, phân tách theo virtual key (`agent-api`, `research-agent`) — nguồn: TV1 đọc từ LiteLLM spend / dashboard nhà cung cấp
+Ba lượt dùng mô hình cục bộ. Không phát sinh phí API cloud cho các lượt này. Dashboard LiteLLM ghi nhận 0 USD ở thời điểm chụp. Chưa đo tiền điện, chi phí phát triển ngoài stack hoặc chi phí nhà cung cấp khác.
 
-## 9. Lỗi thật đã gặp và cách sửa
+## 9. Lỗi thật và cách sửa
 
-> **THIẾU BẰNG CHỨNG:** Tối thiểu 5 lỗi thực tế gặp trong quá trình dựng stack và chạy kiểm thử cùng nguyên nhân gốc và cách khắc phục — nguồn: TV1 & TV2 ghi nhận trong quá trình tích hợp và chạy live
+| Hiện tượng | Nguyên nhân và xử lý |
+|---|---|
+| Gold chưa được xuất lại sau lỗi | Cờ thay đổi chỉ phản ánh lượt đọc mới. So phiên bản Bronze với manifest đã xuất bản để thử lại |
+| Metrics trả 401 nhưng kiểm tra vẫn đạt | Chuỗi lỗi chứa tên metric. Dùng khóa riêng, kiểm tra HTTP 200 và dòng metric thực |
+| MCP trả lỗi xác thực | Gateway cần khóa ứng dụng, dịch vụ đích cần JWT người dùng. Tách header và cache theo token |
+| Sandbox quá hạn trả 500 | Lỗi đọc bị bọc trong ConnectionError. Nhận diện đúng timeout và thu hồi container |
+| ClickHouse báo không khỏe | localhost trỏ IPv6, dịch vụ nghe IPv4. Dùng 127.0.0.1 để kiểm tra |
+| Langfuse hết heap | Tăng giới hạn web lên 1.792 MiB và heap Node lên 1.200 MiB. Cho worker chờ web sẵn sàng |
+| Ba panel trống | Trạng thái chat thực là done hoặc approval_required, counter token và chi phí có hậu tố _total. Sửa PromQL |
+| Model bỏ qua nguồn Gold | Bổ sung bước truy nguồn bắt buộc khi câu hỏi yêu cầu nguồn hoặc phiên bản |
 
-| # | Triệu chứng | Nguyên nhân gốc | Cách sửa |
-|---|---|---|---|
-| 1 | | | |
-| 2 | | | |
-| 3 | | | |
-| 4 | | | |
-| 5 | | | |
+## 10. Giới hạn
 
-## 10. Hạn chế chưa làm / chưa kiểm chứng
+Các lượt dùng chung volume local, chưa đo cloud, chưa thử bộ ca ẩn và chưa khởi động lại từ volume hoàn toàn trống. Model 3B có thể đổi sai đơn vị tiền. Khi trình diễn cần đối chiếu giá trị VND gốc trong kết quả công cụ. Bằng chứng trace xác nhận span ứng dụng, chưa chứng minh mọi span backend và LiteLLM cùng một trace.
 
-- Chưa dùng được gVisor (`runsc`) trên Windows Docker Desktop; đang chạy `runc` cứng hóa (mất điểm cộng `gVisor thật trên Linux`, không mất điểm cơ bản theo `TROUBLESHOOTING.md`).
-- `sandbox-runner` vẫn mount `/var/run/docker.sock` (chỉ phù hợp lab đơn người dùng).
-- Toàn bộ các bước kiểm chứng live (`CP1`–`CP7`, đo RAM `docker stats`, đo chi phí LLM, đối chiếu 10 ca `cloud`/`local`) chưa có kết quả chạy thực tế tại thời điểm lập bản nháp báo cáo này.
+## 11. Đóng góp
 
-## 11. Đóng góp từng thành viên
-
-> **THIẾU BẰNG CHỨNG:** Lịch sử `git log --format='%an' | sort | uniq -c` và xác nhận đóng góp thực tế sau khi hoàn tất tích hợp — nguồn: chạy trên nhánh `main` cuối cùng
-
-| Thành viên | Nhánh / Vai trò | Công việc chính | Số commit thực tế | Xác nhận |
-|---|---|---|---|---|
-| `<TÊN TV1>` (`<GitHub handle>`) | `lane/a-platform` | `P0`, `A1`–`A5` | | `[ ] chưa xác nhận` |
-| `<TÊN TV2>` (`<GitHub handle>`) | `lane/b-agents`, `lane/c-obs` | `C1`–`C4`, `B1`–`B4` | | `[ ] chưa xác nhận` |
+- **Mai Xuân Khang** (KhangMai123, 2A202603722) thực hiện lane/a-platform, hạ tầng, dữ liệu, Airflow, kiểm thử CP1–3, tích hợp, hiệu chỉnh và thu thập bằng chứng thực nghiệm.
+- **Nguyễn Văn Hậu** (common-maker, 2A202603932), chủ repo, thực hiện lane/b-agents và lane/c-obs gồm MCP, A2A, sandbox, agent, dữ liệu mẫu, quan sát, bộ nghiệm thu và khung tài liệu.

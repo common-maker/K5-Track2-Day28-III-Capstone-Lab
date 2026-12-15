@@ -1,0 +1,101 @@
+{
+  "seed": 28,
+  "passed": true,
+  "results": [
+    {
+      "case": 1,
+      "passed": true,
+      "failures": [],
+      "seconds": 17.41,
+      "trace_session_ids": [
+        "analyst:c1-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 2,
+      "passed": true,
+      "failures": [],
+      "seconds": 5.924,
+      "trace_session_ids": [
+        "analyst:c2-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 3,
+      "passed": true,
+      "failures": [],
+      "seconds": 4.884,
+      "trace_session_ids": [
+        "analyst:c3-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 4,
+      "passed": true,
+      "failures": [],
+      "seconds": 8.656,
+      "trace_session_ids": [
+        "analyst:c4-app-28-1a9cd30f",
+        "analyst:c4-rej-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 5,
+      "passed": true,
+      "failures": [],
+      "seconds": 8.535,
+      "trace_session_ids": [
+        "analyst:c5-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 6,
+      "passed": true,
+      "failures": [],
+      "seconds": 8.438,
+      "trace_session_ids": [
+        "analyst:c6-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 7,
+      "passed": true,
+      "failures": [],
+      "seconds": 6.662,
+      "trace_session_ids": [
+        "viewer:c7-deny-28-1a9cd30f",
+        "viewer:c7-crm-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 8,
+      "passed": true,
+      "failures": [],
+      "seconds": 5.795,
+      "trace_session_ids": [
+        "analyst:c8-math-28-1a9cd30f",
+        "analyst:c8-net-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 9,
+      "passed": true,
+      "failures": [],
+      "seconds": 6.737,
+      "trace_session_ids": [
+        "analyst:c9-28-1a9cd30f"
+      ]
+    },
+    {
+      "case": 10,
+      "passed": true,
+      "failures": [],
+      "seconds": 3.821,
+      "trace_session_ids": [
+        "analyst:c10-28-1a9cd30f"
+      ]
+    }
+  ],
+  "langfuse_failures": [],
+  "secret_leaks": []
+}

@@ -2,10 +2,10 @@
 
 Nhóm gồm **2 thành viên** thực hiện song song theo 3 nhánh kỹ thuật (`lane/a-platform`, `lane/b-agents`, `lane/c-obs`) và tích hợp về `main`.
 
-| Thành viên | Họ tên | GitHub | Nhánh phụ trách | Vai trò |
+| Vai trò | Họ tên | MSSV | GitHub | Phạm vi |
 |---|---|---|---|---|
-| **TV1** | `<TÊN TV1>` | `<GitHub handle>` | `lane/a-platform` (`lane-a`) | Hạ tầng nền tảng, Lakehouse, vận hành Docker và kiểm chứng live |
-| **TV2** | `<TÊN TV2>` | `<GitHub handle>` | `lane/b-agents` (`lane-b`), `lane/c-obs` (`lane-c`) | Mặt phẳng Agent/MCP/A2A/Sandbox, Quan sát, Dữ liệu mẫu, Bộ test chấp nhận & Tài liệu |
+| TV1 | Mai Xuân Khang | 2A202603722 | [KhangMai123](https://github.com/KhangMai123) | Nền tảng, dữ liệu, tích hợp, sửa lỗi liên dịch vụ và nghiệm thu |
+| TV2 · Chủ repo | Nguyễn Văn Hậu | 2A202603932 | [common-maker](https://github.com/common-maker) | Agent, MCP, sandbox, dữ liệu mẫu, quan sát, bộ nghiệm thu và khung tài liệu |
 
 ## Phân công công việc theo Task ID
 
@@ -16,8 +16,10 @@ Nhóm gồm **2 thành viên** thực hiện song song theo 3 nhánh kỹ thuậ
 - `A2`: Kafka KRaft, Debezium Connect, `seed-data`, `register-cdc` (`compose/data.yaml`, `infra/debezium/*`, `tests/checkpoints/cp2.py`) và kiểm chứng live `CP2`.
 - `A3`: Engine Lakehouse và `pipeline` API (`services/pipeline/*`, `contracts/*`, `docs/GOLD.md`).
 - `A4`: Airflow DAGs (`airflow/*`), luồng tài liệu vào Qdrant, `tests/checkpoints/cp3.py` và kiểm chứng live `CP3`.
-- `A5`: Đo đạc RAM thực tế (`docker stats`) ở hai chế độ `cloud` và `local` (`evidence/memory-cloud.txt`, `evidence/memory-local.txt`) cùng các lượt chạy kiểm chứng live trên Docker.
-- Xác nhận đóng góp: [ ] chưa xác nhận
+- `A5`: Đo đạc RAM thực tế (`docker stats`) ở chế độ local (`evidence/memory-local.txt`) cùng các lượt chạy kiểm chứng live trên Docker.
+
+
+- Tích hợp hai nhánh B/C, kiểm tra ba lượt, bổ sung bản sửa, ảnh và số đo trong báo cáo.
 
 ### TV2 (`lane/b-agents` và `lane/c-obs`)
 
@@ -29,4 +31,3 @@ Nhóm gồm **2 thành viên** thực hiện song song theo 3 nhánh kỹ thuậ
 - `C2`: Cấu hình quan sát Prometheus, Grafana (>= 12 panel), Langfuse (`compose/obs.yaml`, `infra/prometheus/*`, `infra/grafana/*`, `tests/checkpoints/cp6.py`, `tests/unit/test_observability_configs.py`).
 - `C3`: Bộ chạy kiểm thử chấp nhận 10 ca và unit test assertion (`tests/acceptance_runner.py`, `tests/unit/test_acceptance_assertions.py`).
 - `C4`: Tài liệu nộp bài và đối chiếu bằng chứng (`README.md`, `TEAM.md`, `submission/REPORT.md`, rà soát `evidence/cp7-*`).
-- Xác nhận đóng góp: [ ] chưa xác nhận

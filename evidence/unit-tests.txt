@@ -1,0 +1,2 @@
+python -m pytest tests/unit -q
+82 passed, 2 warnings in 7.51s
