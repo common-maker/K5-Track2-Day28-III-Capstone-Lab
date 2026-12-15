@@ -1,0 +1,48 @@
+groups:
+  - name: day28-slo
+    rules:
+      - record: availability_1h
+        expr: sum(increase(day28_agent_chats_total{outcome="ok"}[1h])) / clamp_min(sum(increase(day28_agent_chats_total[1h])), 1)
+
+      - alert: ChatAvailabilityLow
+        expr: availability_1h < 0.99 and sum(increase(day28_agent_chats_total[1h])) >= 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent chat availability below 99% over 1h"
+
+      - record: latency_p95_5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(day28_agent_chat_seconds_bucket[5m])))
+
+      - alert: ChatLatencyHigh
+        expr: latency_p95_5m > 20 and sum(increase(day28_agent_chat_seconds_count[5m])) >= 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Agent chat p95 latency above 20s"
+
+      - alert: PipelineStalled
+        expr: increase(day28_pipeline_steps_total{step="bronze",outcome="ok"}[15m]) == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Airflow bronze heartbeat missing for 15m"
+
+      - alert: PipelineErrors
+        expr: sum(increase(day28_pipeline_steps_total{outcome=~"error|failed"}[10m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Pipeline step errors detected in the last 10m"
+
+      - alert: ScrapeDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus scrape target down for 1m"
