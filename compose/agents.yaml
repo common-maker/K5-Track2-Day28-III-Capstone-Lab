@@ -1,0 +1,25 @@
+services:
+  sandbox-image:
+    profiles: ["build-only"]
+    image: vin-day28-sandbox-python:1
+    build:
+      context: .
+      dockerfile: services/sandbox_image/Dockerfile
+
+  sandbox-runner:
+    build:
+      context: .
+      dockerfile: services/sandbox_runner/Dockerfile
+    environment:
+      SANDBOX_TOKEN: ${SANDBOX_TOKEN}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - sandbox-net
+      - agents-net
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
