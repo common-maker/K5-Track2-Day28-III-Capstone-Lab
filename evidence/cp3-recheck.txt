@@ -1,0 +1,4 @@
+Gold after source update 7
+Gold protected and restored 8
+Delete and replay verified 2765
+CP3 PASS

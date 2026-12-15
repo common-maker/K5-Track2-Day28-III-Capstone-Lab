@@ -1,0 +1,44 @@
+2026-12-15T16:52:32+07:00
+branch=lane/a-platform base=f76d319 (uncommitted TV1 workspace)
+LLM_MODE=local
+LOCAL_LLM_MODEL=qwen2.5:3b
+LOCAL_LLM_GPU=auto
+OLLAMA_CONTEXT_LENGTH=32768
+OLLAMA_NUM_PARALLEL=1
+OLLAMA_MAX_LOADED_MODELS=1
+docker info (MemTotal bytes, NCPU):
+16342966272 16
+ollama list:
+NAME          ID              SIZE      MODIFIED
+qwen2.5:3b    357c53fb659c    1.9 GB    reused cache
+
+python scripts/cli.py verify --cp 1
+ok pg_isready
+ok vector
+ok logical WAL
+ok MinIO buckets
+ok Qdrant denies anonymous
+ok Qdrant authorized
+ok LiteLLM
+ok invalid key denied
+ok embedding 384
+ok metrics
+ok llm
+CP1 PASS
+
+ollama ps (post-CP1):
+NAME          ID              SIZE      PROCESSOR    CONTEXT    RUNNER      UNTIL
+qwen2.5:3b    357c53fb659c    3.4 GB    100% GPU     32768      llamacpp    4 minutes from now
+
+nvidia-smi (post-CP1):
+name, memory.total [MiB], memory.used [MiB], memory.free [MiB], utilization.gpu [%]
+NVIDIA GeForce RTX 4060 Laptop GPU, 8188 MiB, 5101 MiB, 2856 MiB, 0 %
+
+docker stats --no-stream (vin-day28-* post-CP1):
+NAME                       CPU %     MEM USAGE / LIMIT     MEM %
+vin-day28-local-llm-1      16.92%    1.423GiB / 3.5GiB     40.66%
+vin-day28-litellm-1        1.43%     1.141GiB / 2GiB       57.04%
+vin-day28-embed-server-1   0.18%     643.2MiB / 1.074GiB   58.48%
+vin-day28-qdrant-1         0.20%     91.18MiB / 768MiB     11.87%
+vin-day28-minio-1          0.12%     84.77MiB / 800MiB     10.60%
+vin-day28-postgres-1       0.12%     101.5MiB / 1GiB       9.91%

@@ -1,0 +1,8 @@
+checks:
+  present: select cast(count(*)=0 as int) from documents
+  identifier: select count(*) from documents where not regexp_full_match(coalesce(id,''), 'DOC-[A-Z]+-[0-9]+')
+  unique_id: select count(*) - count(distinct id) from documents
+  title: select count(*) from documents where trim(coalesce(title,''))=''
+  content: select count(*) from documents where trim(coalesce(content,''))=''
+  role: select count(*) from documents where coalesce(min_role,'') not in ('viewer','analyst','admin')
+  category: select count(*) from documents where coalesce(category,'') not in ('credit','order','data','ops','privacy','agent','vendor')

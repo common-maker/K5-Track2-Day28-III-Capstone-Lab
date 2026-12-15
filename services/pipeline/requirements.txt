@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+duckdb>=1.4
+deltalake>=1.7,<2
+pyarrow
+httpx
+qdrant-client
+confluent-kafka
+psycopg[binary]
+PyYAML
+prometheus-client
+PyJWT
+boto3

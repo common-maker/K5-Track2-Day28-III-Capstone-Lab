@@ -1,0 +1,21 @@
+checks:
+  accounts_present: select cast(count(*)=0 as int) from accounts
+  accounts_id: select count(*) - count(distinct id) from accounts
+  accounts_display_name: select count(*) from accounts where trim(coalesce(display_name,''))=''
+  accounts_region: select count(*) from accounts where trim(coalesce(region,''))=''
+  accounts_status: select count(*) from accounts where status not in ('active','paused','pending') or status is null
+  accounts_segment: select count(*) from accounts where segment not in ('sme','mid','enterprise') or segment is null
+  accounts_credit: select count(*) from accounts where credit_vnd < 0 or credit_vnd is null
+  segment_credit_cap: select count(*) from accounts where credit_vnd > case segment when 'sme' then 400000000 when 'mid' then 2000000000 else 10000000000 end
+  orders_present: select cast(count(*)=0 as int) from orders
+  orders_id: select count(*) - count(distinct id) from orders
+  orders_status: select count(*) from orders where status not in ('draft','confirmed','paid') or status is null
+  orders_amount: select count(*) from orders where amount_vnd < 0 or amount_vnd is null
+  orders_account: select count(*) from orders where not exists (select 1 from accounts where id=orders.account_id)
+  credit_requests_present: select cast(count(*)=0 as int) from credit_requests
+  credit_requests_id: select count(*) - count(distinct id) from credit_requests
+  credit_requests_status: select count(*) from credit_requests where status not in ('submitted','approved','rejected') or status is null
+  credit_requests_requested: select count(*) from credit_requests where requested_vnd <= 0 or requested_vnd is null
+  credit_requests_account: select count(*) from credit_requests where not exists (select 1 from accounts where id=credit_requests.account_id)
+  credit_requests_key: select count(*) from credit_requests where idempotency_key is null or trim(idempotency_key)=''
+  unique_idempotency: select count(*) - count(distinct idempotency_key) from credit_requests
